@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: devresearch-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: devresearch
+      POSTGRES_PASSWORD: devresearch
+      POSTGRES_DB: devresearch
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
