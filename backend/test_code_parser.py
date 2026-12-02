@@ -1,6 +1,5 @@
 from app.services.code_parser import CodeParser
 
-
 source_code = """
 class UserService:
 

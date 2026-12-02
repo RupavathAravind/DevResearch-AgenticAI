@@ -2,7 +2,6 @@ from pathlib import Path
 
 from app.services.source_reader import SourceReader
 
-
 repository_path = Path(
     "../.devresearch/workspaces/project_2000/repository"
 )
