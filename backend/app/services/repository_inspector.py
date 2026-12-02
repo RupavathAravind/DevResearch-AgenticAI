@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from pathlib import Path
 
 
@@ -35,7 +36,24 @@ class RepositoryInspector:
     IGNORED_FILES = {
         ".DS_Store",
         "Thumbs.db",
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
     }
+
+    # Never index likely secrets: indexed text is later sent to an LLM.
+    SECRET_PATTERNS = (
+        ".env",
+        ".env.*",
+        "*.pem",
+        "*.key",
+        "id_rsa*",
+        "id_ed25519*",
+        "credentials*.json",
+        "secrets.*",
+    )
+
+    MAX_INDEXABLE_BYTES = 300_000
 
     LANGUAGE_BY_EXTENSION = {
         ".py": "python",
@@ -73,6 +91,7 @@ class RepositoryInspector:
         "source",
         "test",
         "documentation",
+        "config",
     }
 
     def inspect(self, repository_path: Path) -> list[FileInfo]:
@@ -91,25 +110,34 @@ class RepositoryInspector:
             )
 
         files: list[FileInfo] = []
+        ignore_patterns = self._read_ignore_file(repository_path)
 
         for path in repository_path.rglob("*"):
-            if not path.is_file():
+            # Symlinks can point outside the repository, so skip them.
+            if path.is_symlink() or not path.is_file():
                 continue
 
-            if self._should_ignore(path):
+            relative = path.relative_to(repository_path)
+
+            if self._should_ignore(relative, ignore_patterns):
                 continue
 
-            language, file_type = self._classify_file(path)
+            language, file_type = self._classify_file(relative)
+            size = path.stat().st_size
 
             files.append(
                 FileInfo(
-                    path=str(path.relative_to(repository_path)),
+                    path=relative.as_posix(),
                     extension=path.suffix.lower(),
-                    size_bytes=path.stat().st_size,
+                    size_bytes=size,
                     line_count=self._count_lines(path),
                     language=language,
                     file_type=file_type,
-                    indexable=self._is_indexable(file_type),
+                    indexable=(
+                        self._is_indexable(file_type)
+                        and language != "unknown"
+                        and size <= self.MAX_INDEXABLE_BYTES
+                    ),
                 )
             )
 
@@ -118,18 +146,46 @@ class RepositoryInspector:
             key=lambda file: file.path,
         )
 
-    def _should_ignore(self, path: Path) -> bool:
+    def _read_ignore_file(self, repository_path: Path) -> list[str]:
+        ignore_file = repository_path / ".devresearchignore"
+
+        if ignore_file.is_symlink() or not ignore_file.is_file():
+            return []
+
+        return [
+            line.strip()
+            for line in ignore_file.read_text(errors="ignore").splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+
+    def _should_ignore(
+        self,
+        path: Path,
+        ignore_patterns: list[str] | None = None,
+    ) -> bool:
         """
-        Determine whether a file should be ignored.
+        Determine whether a repository-relative path should be ignored.
         """
 
         if path.name in self.IGNORED_FILES:
             return True
 
-        return any(
-            part in self.IGNORED_DIRECTORIES
-            for part in path.parts
-        )
+        if any(fnmatch(path.name, p) for p in self.SECRET_PATTERNS):
+            return True
+
+        if any(part in self.IGNORED_DIRECTORIES for part in path.parts):
+            return True
+
+        relative = path.as_posix()
+
+        for pattern in ignore_patterns or []:
+            if pattern.endswith("/"):
+                if pattern.rstrip("/") in path.parts[:-1]:
+                    return True
+            elif fnmatch(relative, pattern) or fnmatch(path.name, pattern):
+                return True
+
+        return False
 
     def _classify_file(
         self,
@@ -155,6 +211,7 @@ class RepositoryInspector:
 
         if (
             "test" in path_parts
+            or "tests" in path_parts
             or filename.startswith("test_")
             or filename.endswith("_test.py")
         ):

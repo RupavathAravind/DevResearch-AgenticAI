@@ -5,11 +5,8 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.models import CodeChunk, Repository
-from app.services.code_chunker import CodeChunker
-from app.services.code_parser import CodeParser
-from app.services.embedding_service import EmbeddingService
-from app.services.repository_inspector import RepositoryInspector
-from app.services.source_reader import SourceReader
+from app.rag.embeddings import Embedder, get_embedder
+from app.services.indexing_core import collect_chunks
 
 
 @dataclass
@@ -26,143 +23,55 @@ class CodeIndexer:
     Builds a searchable code index for a repository.
     """
 
-    def __init__(
-        self,
-        db: Session,
-    ):
+    BATCH_SIZE = 64
+
+    def __init__(self, db: Session, embedder: Embedder | None = None):
         self.db = db
-        self.inspector = RepositoryInspector()
-        self.reader = SourceReader()
-        self.parser = CodeParser()
-        self.chunker = CodeChunker()
-        self.embedding_service = EmbeddingService()
+        self.embedder = embedder or get_embedder()
 
-    def index_repository(
-        self,
-        repository: Repository,
-    ) -> IndexingResult:
+    def index_repository(self, repository: Repository) -> IndexingResult:
         if not repository.local_path:
-            raise ValueError(
-                "Repository does not have a local path."
-            )
+            raise ValueError("Repository does not have a local path.")
 
-        repository_path = Path(
-            repository.local_path
-        )
+        repository_path = Path(repository.local_path)
 
         if not repository_path.exists():
             raise FileNotFoundError(
-                f"Repository path does not exist: "
-                f"{repository_path}"
+                f"Repository path does not exist: {repository_path}"
             )
 
-        files = self.inspector.inspect(
-            repository_path
-        )
+        collected = collect_chunks(repository_path)
 
-        indexable_files = [
-            file
-            for file in files
-            if file.indexable
-        ]
+        # Delete and insert in one transaction so a failure keeps the old index.
+        try:
+            self.db.execute(
+                delete(CodeChunk).where(CodeChunk.repository_id == repository.id)
+            )
 
-        self._delete_existing_chunks(
-            repository.id
-        )
-
-        chunks_created = 0
-        files_indexed = 0
-        files_skipped = 0
-
-        for file_info in indexable_files:
-            try:
-                source = self.reader.read(
-                    repository_path,
-                    file_info.path,
+            for start in range(0, len(collected.chunks), self.BATCH_SIZE):
+                batch = collected.chunks[start : start + self.BATCH_SIZE]
+                embeddings = self.embedder.embed_many(
+                    [f"{c.file_path}\n{c.content}" for c in batch]
                 )
 
-                nodes = self.parser.parse(
-                    source.content,
-                    file_info.language,
-                )
-
-                if not nodes:
-                    files_skipped += 1
-                    continue
-
-                chunks = self.chunker.create_chunks(
-                    file_info,
-                    nodes,
-                )
-
-                if not chunks:
-                    files_skipped += 1
-                    continue
-
-                contents = [
-                    chunk.content
-                    for chunk in chunks
-                ]
-
-                embeddings = (
-                    self.embedding_service.embed_many(
-                        contents
-                    )
-                )
-
-                for chunk, embedding in zip(
-                    chunks,
-                    embeddings,
-                ):
-                    record = CodeChunk(
-                        repository_id=repository.id,
-                        file_path=chunk.file_path,
-                        language=chunk.language,
-                        file_type=chunk.file_type,
-                        node_type=chunk.node_type,
-                        name=chunk.name,
-                        start_line=chunk.start_line,
-                        end_line=chunk.end_line,
-                        content=chunk.content,
-                        embedding=embedding,
+                for chunk, embedding in zip(batch, embeddings, strict=True):
+                    self.db.add(
+                        CodeChunk(
+                            repository_id=repository.id,
+                            embedding=embedding,
+                            **vars(chunk),
+                        )
                     )
 
-                    self.db.add(record)
-
-                    chunks_created += 1
-
-                files_indexed += 1
-
-            except ValueError as exc:
-                if "Unsupported language" in str(exc):
-                    print(
-                        f"Skipping unsupported language: "
-                        f"{file_info.path} "
-                        f"({file_info.language})"
-                    )
-
-                    files_skipped += 1
-                    continue
-
-                raise
-
-        self.db.commit()
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
         return IndexingResult(
             repository_id=repository.id,
-            files_discovered=len(files),
-            files_indexed=files_indexed,
-            files_skipped=files_skipped,
-            chunks_created=chunks_created,
-        )
-
-    def _delete_existing_chunks(
-        self,
-        repository_id: int,
-    ) -> None:
-        self.db.execute(
-            delete(CodeChunk).where(
-                CodeChunk.repository_id
-                == repository_id
-            )
+            files_discovered=collected.files_discovered,
+            files_indexed=collected.files_indexed,
+            files_skipped=collected.files_skipped,
+            chunks_created=len(collected.chunks),
         )

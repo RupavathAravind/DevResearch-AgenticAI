@@ -1,0 +1,1 @@
+[["shop/cart.py", "        self.items.append((name, price, quantity))", "        if quantity < 1 or price < 0:\n            raise ValueError(\"invalid quantity or price\")\n        self.items.append((name, price, quantity))"]]

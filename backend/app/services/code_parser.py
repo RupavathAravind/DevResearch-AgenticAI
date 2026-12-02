@@ -1,8 +1,5 @@
 from dataclasses import dataclass
 
-from tree_sitter import Language, Parser
-import tree_sitter_python
-
 
 @dataclass
 class CodeNode:
@@ -26,6 +23,10 @@ class CodeParser:
     }
 
     def __init__(self):
+        # Imported here so the rest of the app can load without tree-sitter.
+        import tree_sitter_python
+        from tree_sitter import Language, Parser
+
         python_language = Language(
             tree_sitter_python.language()
         )
@@ -68,25 +69,20 @@ class CodeParser:
         nodes: list[CodeNode],
     ) -> None:
         if node.type in self.SEMANTIC_NODE_TYPES:
-            name = self._extract_name(
-                node,
-                content,
-            )
-
-            source_code = self._extract_source(
-                node,
-                content,
-            )
+            # Include decorators (e.g. @app.get) in the chunk.
+            span = node
+            if node.parent is not None and node.parent.type == "decorated_definition":
+                span = node.parent
 
             nodes.append(
                 CodeNode(
                     node_type=node.type,
-                    name=name,
-                    start_line=node.start_point[0] + 1,
-                    end_line=node.end_point[0] + 1,
-                    start_column=node.start_point[1],
-                    end_column=node.end_point[1],
-                    source_code=source_code,
+                    name=self._extract_name(node, content),
+                    start_line=span.start_point[0] + 1,
+                    end_line=span.end_point[0] + 1,
+                    start_column=span.start_point[1],
+                    end_column=span.end_point[1],
+                    source_code=self._extract_source(span, content),
                 )
             )
 

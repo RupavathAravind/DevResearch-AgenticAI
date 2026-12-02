@@ -6,7 +6,6 @@ from app.api.schemas.project import ProjectCreate, ProjectResponse
 from app.database import get_db
 from app.models.project import Project
 
-
 router = APIRouter(
     prefix="/projects",
     tags=["Projects"],

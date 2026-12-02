@@ -1,0 +1,102 @@
+"""
+End-to-end API test against a real PostgreSQL + pgvector database.
+
+Runs in CI. Locally:  docker compose up -d && alembic upgrade head
+                      TEST_DATABASE=1 pytest
+Point DATABASE_URL at a disposable database: the test writes rows into it.
+"""
+
+import os
+
+import pytest
+
+if not os.getenv("TEST_DATABASE"):
+    pytest.skip("set TEST_DATABASE=1 to run database tests", allow_module_level=True)
+
+os.environ["EMBEDDING_PROVIDER"] = "hash"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.database import SessionLocal  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Repository  # noqa: E402
+from app.services import run_service  # noqa: E402
+from app.tools.git import GitService  # noqa: E402
+from conftest import LocalSandbox, ScriptedLLM  # noqa: E402
+
+URL = "https://github.com/example/sample"
+
+
+class FakeGit(GitService):
+    pushed: list = []
+
+    def push(self, repository_path, url, branch, token):
+        self.pushed.append((url, branch))
+
+
+class FakeGitHub:
+    def create_pull_request(self, url, head, base, title, body):
+        assert base == "main" and "settings.py" in body
+        return "https://github.com/example/sample/pull/1"
+
+
+def test_full_flow(sample_repo, replies, tmp_path, monkeypatch):
+    monkeypatch.setenv("DEVRESEARCH_WORKSPACES", str(tmp_path / "workspaces"))
+    monkeypatch.setenv("RESEARCH_ENABLED", "false")
+    monkeypatch.setenv("LLM_MODEL", "fake")
+    monkeypatch.setenv("LLM_API_KEY", "fake")
+    llm = ScriptedLLM(replies)
+    monkeypatch.setattr(
+        run_service.executor,
+        "submit",
+        lambda fn, run_id: fn(run_id, llm=llm, sandbox=LocalSandbox()),
+    )
+
+    with TestClient(app) as client:
+        assert client.post("/projects", json={"name": "x", "github_url": "file:///"}).status_code == 422
+        project = client.post("/projects", json={"name": "s", "github_url": URL}).json()
+        base = f"/projects/{project['id']}"
+        assert client.post(f"{base}/repository", json={"github_url": URL}).status_code == 201
+
+        # Cloning needs the network, so point at a local fixture instead.
+        with SessionLocal() as db:
+            repository = db.query(Repository).filter_by(project_id=project["id"]).one()
+            repository.local_path = str(sample_repo)
+            repository.status = "ready"
+            repository.default_branch = "main"
+            db.commit()
+
+        assert client.post(f"{base}/index").json()["chunks_created"] > 0
+        assert client.get(f"{base}/index/status").json()["indexed"]
+        found = client.post(f"{base}/search", json={"query": "SESSION_TIMEOUT"}).json()
+        assert found["results"]
+
+        task = client.post(
+            "/tasks", json={"project_id": project["id"], "title": "Fix timeout"}
+        ).json()
+        run_id = client.post(f"/tasks/{task['id']}/run").json()["id"]
+
+        run = client.get(f"/runs/{run_id}").json()
+        assert run["status"] == "awaiting_approval", run["error"]
+        assert "3600" in client.get(f"/runs/{run_id}/diff").json()["diff"]
+        events = client.get(f"/runs/{run_id}/events").json()
+        assert events
+        assert client.get(f"/runs/{run_id}/events?after={events[-1]['id']}").json() == []
+
+        # No pull request without a token, and the run stays approvable.
+        monkeypatch.setattr("app.api.routes.runs.get_settings", lambda: type("S", (), {"github_token": None})())
+        assert client.post(f"/runs/{run_id}/approve").status_code == 409
+        assert client.get(f"/runs/{run_id}").json()["status"] == "awaiting_approval"
+
+        with SessionLocal() as db:
+            approved = run_service.approve(db, run_id, "token", FakeGitHub(), FakeGit())
+            assert approved.status == "completed"
+            assert approved.pr_url.endswith("/pull/1")
+
+            with pytest.raises(run_service.RunError):
+                run_service.approve(db, run_id, "token", FakeGitHub(), FakeGit())
+
+        assert FakeGit.pushed == [(URL, run["branch"])]
+        assert client.post(f"/runs/{run_id}/reject").status_code == 409
+        assert client.get("/stats").json()["runs"] >= 1
+        assert "DevResearch" in client.get("/").text
