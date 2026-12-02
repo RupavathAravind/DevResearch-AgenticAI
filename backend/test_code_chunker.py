@@ -2,7 +2,6 @@ from app.services.code_chunker import CodeChunker
 from app.services.code_parser import CodeParser
 from app.services.repository_inspector import FileInfo
 
-
 source_code = """
 class UserService:
 

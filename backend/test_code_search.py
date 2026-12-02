@@ -1,7 +1,6 @@
 from app.database import SessionLocal
 from app.services.code_search import CodeSearchService
 
-
 db = SessionLocal()
 
 try:

@@ -1,6 +1,5 @@
 from app.tools.git import GitService
 
-
 service = GitService()
 
 repository_path = service.clone_repository(

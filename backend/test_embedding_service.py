@@ -1,6 +1,5 @@
 from app.services.embedding_service import EmbeddingService
 
-
 service = EmbeddingService()
 
 text = """

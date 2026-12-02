@@ -6,7 +6,6 @@ from app.database import SessionLocal
 from app.models import CodeChunk, Repository
 from app.services.code_indexer import CodeIndexer
 
-
 db = SessionLocal()
 
 try:

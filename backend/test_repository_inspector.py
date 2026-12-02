@@ -2,7 +2,6 @@ from pathlib import Path
 
 from app.services.repository_inspector import RepositoryInspector
 
-
 repository_path = Path(
     "../.devresearch/workspaces/project_2000/repository"
 )
