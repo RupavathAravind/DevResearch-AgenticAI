@@ -66,6 +66,11 @@ def recover_interrupted(db: Session) -> None:
     db.execute(
         update(Repository).where(Repository.status == "cloning").values(status="failed")
     )
+    db.execute(
+        update(Repository)
+        .where(Repository.index_status == "indexing")
+        .values(index_status="failed", index_error="Interrupted by a server restart.")
+    )
     db.commit()
 
 

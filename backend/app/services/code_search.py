@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from app.models import CodeChunk
@@ -12,6 +12,11 @@ from app.rag.retrieval import hybrid_rank, tokenize
 class SearchResult:
     chunk: CodeChunk
     score: float
+
+
+def _pattern(term: str) -> str:
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 class CodeSearchService:
@@ -40,6 +45,11 @@ class CodeSearchService:
         if limit < 1:
             raise ValueError("Search limit must be greater than zero.")
 
+        # The HNSW index is shared by all repositories, so keep scanning until
+        # enough rows survive the repository filter. Applies to this transaction.
+        self.db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+        self.db.execute(text("SET LOCAL hnsw.ef_search = 100"))
+
         distance = CodeChunk.embedding.cosine_distance(self.embedder.embed(query))
         base = select(CodeChunk, distance.label("distance")).where(
             CodeChunk.repository_id == repository_id,
@@ -52,11 +62,13 @@ class CodeSearchService:
         terms = sorted(set(tokenize(query)), key=lambda t: (-len(t), t))[:8]
 
         if terms:
+            # ILIKE on the raw column can use the trigram index. Adding 0 to the
+            # distance ranks these matches exactly instead of via the HNSW index.
             matches = or_(
-                *[CodeChunk.content.icontains(t, autoescape=True) for t in terms]
+                *[CodeChunk.content.ilike(_pattern(t), escape="\\") for t in terms]
             )
             rows += self.db.execute(
-                base.where(matches).order_by(distance).limit(self.CANDIDATES)
+                base.where(matches).order_by(distance + 0).limit(self.CANDIDATES)
             )
 
         candidates = {chunk.id: (chunk, 1.0 - float(d)) for chunk, d in rows}

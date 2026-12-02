@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import update
@@ -12,6 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models.project import Project
 from app.models.repository import Repository
+from app.services import index_service
 from app.tools.git import GitError, GitService, parse_github_url, validate_branch
 
 router = APIRouter(
@@ -178,3 +180,51 @@ def clone_repository(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/sync", response_model=RepositoryResponse)
+def sync_repository(
+    project_id: int,
+    db: Session = Depends(get_db),
+) -> Repository:
+    """Pull the latest commits. Re-index afterwards to update search."""
+
+    repository = (
+        db.query(Repository)
+        .filter(Repository.project_id == project_id)
+        .first()
+    )
+
+    if repository is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Repository not found")
+
+    if repository.index_status == "indexing" or index_service.has_active_run(db, project_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Repository is in use")
+
+    claimed = db.execute(
+        update(Repository)
+        .where(Repository.id == repository.id, Repository.status == "ready")
+        .values(status="cloning")
+    ).rowcount
+    db.commit()
+
+    if not claimed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Clone the repository first")
+
+    db.refresh(repository)
+
+    try:
+        repository.commit_sha = GitService().update_repository(
+            Path(repository.local_path),
+            repository.default_branch,
+            token=get_settings().github_token,
+        )
+    except (GitError, OSError) as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    finally:
+        # The previous checkout is still usable even if the fetch failed.
+        repository.status = "ready"
+        db.commit()
+
+    db.refresh(repository)
+    return repository

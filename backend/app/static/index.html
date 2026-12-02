@@ -23,6 +23,9 @@
   #steps span.done { border-color: #1a7f37; } #steps span.now { background: var(--accent); color: #fff; }
   #error { color: #cf222e; padding: 0 20px; }
   li { cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 10px; }
+  th, td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); }
+  progress { width: 100%; max-width: 160px; }
   [hidden] { display: none; }
 </style>
 </head>
@@ -46,10 +49,19 @@
         <textarea name="description" rows="4" placeholder="What should change?" aria-label="Description"></textarea>
         <input name="issue" type="number" min="1" placeholder="or a GitHub issue number" aria-label="Issue number">
         <button>Create and run</button>
+        <button type="button" id="sync">Pull latest and re-index</button>
       </form>
     </section>
     <section><h2>Recent runs</h2><ul id="runs"></ul></section>
   </div>
+  <div>
+  <section>
+    <h2>Analytics (last 30 days)</h2>
+    <div id="totals"></div>
+    <div id="days"></div>
+    <div id="failures"></div>
+    <button id="export" type="button">Download runs as CSV</button>
+  </section>
   <div id="detail" hidden>
     <section>
       <h2 id="heading"></h2>
@@ -63,6 +75,7 @@
     <section><h2>Timeline</h2><pre id="timeline"></pre></section>
     <section><h2>Diff</h2><pre id="diff"></pre></section>
     <section><h2>Plan, research, review and tests</h2><pre id="details"></pre></section>
+  </div>
   </div>
 </main>
 <script>
@@ -112,6 +125,49 @@ async function refresh() {
   }));
   $("stats").textContent = `${stats.runs} runs` +
     (stats.success_rate === null ? "" : `, ${Math.round(stats.success_rate * 100)}% successful`);
+}
+
+function table(headings, rows) {
+  const element = document.createElement("table");
+  for (const [index, cells] of [headings, ...rows].entries()) {
+    const row = element.insertRow();
+    for (const cell of cells) {
+      const box = row.appendChild(document.createElement(index ? "td" : "th"));
+      box.append(cell instanceof Node ? cell : String(cell ?? "–"));
+    }
+  }
+  return element;
+}
+
+async function analytics() {
+  const data = await api("/analytics?days=30"), t = data.totals;
+  const percent = (value) => value === null ? null : `${Math.round(value * 100)}%`;
+  $("totals").replaceChildren(table(["Measure", "Value"], [
+    ["Runs", t.runs], ["Success rate", percent(t.success_rate)],
+    ["First-attempt success", percent(t.first_attempt_success_rate)],
+    ["Average attempts", t.average_attempts],
+    ["Median / p95 seconds", t.finished ? `${t.median_seconds ?? "–"} / ${t.p95_seconds ?? "–"}` : null],
+    ["Tokens in / out", `${t.input_tokens} / ${t.output_tokens}`],
+    ["Estimated cost (USD)", t.estimated_cost],
+  ]));
+  const days = Object.entries(data.by_day).slice(-14);
+  $("days").replaceChildren(...(days.length ? [table(["Day", "Runs", "Success"], days.map(([day, s]) => {
+    const bar = document.createElement("progress");
+    bar.max = 1; bar.value = s.success_rate || 0; bar.title = percent(s.success_rate) || "in progress";
+    return [day, s.runs, bar];
+  }))] : []));
+  const failures = Object.entries(data.failures);
+  $("failures").replaceChildren(...(failures.length ? [table(["Failure type", "Runs"], failures)] : []));
+}
+
+async function waitForIndex(base, button) {
+  for (;;) {
+    const state = await api(`${base}/index/status`);
+    if (state.status === "indexed") return state;
+    if (state.status === "failed") throw new Error(state.error || "Indexing failed");
+    button.textContent = `Indexing… ${state.chunks} chunks stored`;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
 }
 
 function open(id) {
@@ -184,9 +240,34 @@ $("connect").onsubmit = guard(async (e) => {
     await api(`${base}/repository/clone`, undefined, "POST");
     button.textContent = "Indexing…";
     await api(`${base}/index`, undefined, "POST");
+    await waitForIndex(base, button);
     form.reset();
     await refresh();
   } finally { button.disabled = false; button.textContent = "Connect and index"; }
+});
+
+$("sync").onclick = guard(async () => {
+  const id = $("task").project.value, button = $("sync");
+  if (!id) throw new Error("Connect a repository first.");
+  button.disabled = true;
+  try {
+    const base = `/projects/${Number(id)}`;
+    await api(`${base}/repository/sync`, undefined, "POST");
+    await api(`${base}/index`, undefined, "POST");
+    await waitForIndex(base, button);
+  } finally { button.disabled = false; button.textContent = "Pull latest and re-index"; }
+});
+
+$("export").onclick = guard(async () => {
+  // fetch, not a plain link, so that the API key header is sent.
+  const key = sessionStorage.getItem("apiKey");
+  const response = await fetch("/analytics/runs.csv?days=30", { headers: key ? { "X-API-Key": key } : {} });
+  if (!response.ok) throw new Error("Export failed");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = "runs.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 
 $("task").onsubmit = guard(async (e) => {
@@ -215,10 +296,12 @@ $("reject").onclick = guard(async () => {
 });
 
 guard(refresh)();
+guard(analytics)();
 (async function loop() {
   if (current !== null && !document.hidden) {
     await poll().catch(showError);
     await refresh().catch(showError);
+    await analytics().catch(showError);
   }
   setTimeout(loop, 3000);
 })();
