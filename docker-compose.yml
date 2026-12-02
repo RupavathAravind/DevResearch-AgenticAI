@@ -10,10 +10,16 @@ services:
       POSTGRES_DB: devresearch
 
     ports:
-      - "5432:5432"
+      # Local only: this development password must not be reachable from outside.
+      - "127.0.0.1:5432:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devresearch"]
+      interval: 5s
+      retries: 10
 
 volumes:
   postgres_data:

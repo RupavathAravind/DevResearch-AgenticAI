@@ -1,38 +1,99 @@
 # DevResearch
 
-Autonomous AI Software Engineering & Research Platform.
+An agentic software engineering assistant. Give it a GitHub repository and a task;
+it finds the relevant code, researches the problem, plans, writes a patch and
+tests, runs them in a Docker sandbox, retries on failure, reviews its own diff,
+and opens a pull request **only after you approve it**.
 
-## Features
+## Workflow
 
-- Repository/codebase analysis
-- Semantic code search using embeddings
-- Autonomous research
-- Agent-based task execution
-- Context-aware technical reasoning
-- Search and retrieval pipeline
+```text
+requirements → research → code retrieval → plan → baseline tests → code → write tests
+                                                                    ↓
+                  ┌──────────── failure analysis ← FAIL ── sandbox tests
+                  ↓ (max 3 attempts)                                ↓ PASS
+                 code                                            review ── REJECT → code
+                                                                    ↓ APPROVE
+                                                    human approval → commit, push, PR
+```
 
-## Tech Stack
+## Stack
 
-- Python
-- FastAPI
-- LangGraph
-- LLMs
-- Vector embeddings
-- FAISS
-- React
+Python 3.11+, FastAPI, LangGraph, PostgreSQL + pgvector, Tree-sitter,
+sentence-transformers, Docker, GitHub REST API, and a dependency-free HTML
+dashboard. Works with Anthropic or any OpenAI-compatible LLM API.
 
-## Architecture
+## Quick start
 
-User Task
-   ↓
-Planner Agent
-   ↓
-Research Agent
-   ↓
-Code Analysis Agent
-   ↓
-Retriever
-   ↓
-LLM Reasoning
-   ↓
-Final Answer
+Requires Python 3.11+, Git and Docker.
+
+```bash
+cp .env.example .env            # add LLM_API_KEY (and GITHUB_TOKEN for PRs)
+docker compose up -d
+docker build -t devresearch-sandbox sandbox
+
+cd backend
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements-embeddings.txt            # or requirements.txt + EMBEDDING_PROVIDER=hash
+alembic upgrade head
+uvicorn app.main:app
+```
+
+Open <http://localhost:8000> for the dashboard, or `/docs` for the API.
+
+### Command line (no database or server)
+
+```bash
+cd backend
+python -m app.cli search --repo /path/to/repo "session timeout"
+python -m app.cli run --repo /path/to/repo --title "Fix the timeout" --output ../out
+```
+
+The target must be a local git repository. The agent works on a copy and writes
+`changes.diff` and `report.json` to the output folder.
+
+## API
+
+| Method and path | Purpose |
+|---|---|
+| `POST/GET /projects`, `GET /projects/{id}` | Projects |
+| `POST/GET /projects/{id}/repository`, `POST .../clone` | Connect and clone |
+| `POST /projects/{id}/index`, `GET .../status` | Build the code index |
+| `POST /projects/{id}/search` | Hybrid code search |
+| `POST/GET /tasks`, `GET /tasks/{id}` | Tasks (optionally from `issue_number`) |
+| `POST /tasks/{id}/run` | Start a run |
+| `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/events?after=` | Follow progress |
+| `GET /runs/{id}/{research,plan,diff,tests,review,usage}` | Results |
+| `POST /runs/{id}/approve`, `.../reject` | Human decision (approve opens the PR) |
+| `GET /stats` | Run counts and success rate |
+
+## Testing
+
+```bash
+pip install -r backend/requirements-dev.txt
+cd backend && pytest                 # unit and pipeline tests; no API key needed
+TEST_DATABASE=1 pytest               # plus API tests against a disposable PostgreSQL
+```
+
+CI runs both, lints, builds the sandbox and validates the benchmark dataset.
+
+## Limitations
+
+- Test execution supports **Python** projects (pytest, or another command via
+  `SANDBOX_TEST_COMMAND`). Other languages can be indexed and searched only.
+- Projects that need services (databases, queues) cannot be tested, because the
+  sandbox has no network.
+- A single-user, local tool: one run at a time in a background thread, and a
+  personal access token instead of GitHub OAuth.
+- Agents are fixed pipeline steps; they do not choose their own tools.
+- All affected and unaffected tests run each time (no test selection).
+- No benchmark results are published yet. See [docs/evaluation.md](docs/evaluation.md).
+
+## Future work
+
+GitHub OAuth, a React frontend, a job queue, targeted test selection, more
+languages, and a larger benchmark on real repositories.
+
+## More
+
+[Architecture](docs/architecture.md) · [Security](docs/security.md) · [Evaluation](docs/evaluation.md)

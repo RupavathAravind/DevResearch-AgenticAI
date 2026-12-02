@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 class RepositoryCreate(BaseModel):
     github_url: str
-    default_branch: str = "main"
+    default_branch: str | None = None
 
 
 class RepositoryResponse(BaseModel):

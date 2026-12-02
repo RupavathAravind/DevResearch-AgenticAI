@@ -36,3 +36,8 @@ outputs/
 
 # DevResearch generated workspaces
 .devresearch/
+# Evaluation output
+evaluation/reports/
+.pytest_cache/
+.ruff_cache/
+!.env.example

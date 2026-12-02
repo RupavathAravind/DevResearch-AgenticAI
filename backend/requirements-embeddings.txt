@@ -1,0 +1,4 @@
+# Local neural embeddings (pulls in PyTorch, which is large).
+# Skip this and set EMBEDDING_PROVIDER=hash for a lightweight setup.
+-r requirements.txt
+sentence-transformers>=3.0

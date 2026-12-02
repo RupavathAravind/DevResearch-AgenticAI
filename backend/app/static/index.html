@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevResearch</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #3b6fd4; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  main { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 20px; padding: 20px; }
+  @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+  input, textarea, select, button { font: inherit; padding: 6px 8px; width: 100%; margin-bottom: 8px; }
+  button { cursor: pointer; width: auto; margin-right: 6px; }
+  button:disabled { cursor: default; opacity: .5; }
+  pre { overflow: auto; max-height: 420px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .add { color: #1a7f37; } .del { color: #cf222e; } .hunk { color: var(--accent); }
+  #steps span { display: inline-block; padding: 2px 10px; margin: 0 4px 6px 0; border: 1px solid var(--line); border-radius: 99px; }
+  #steps span.done { border-color: #1a7f37; } #steps span.now { background: var(--accent); color: #fff; }
+  #error { color: #cf222e; padding: 0 20px; }
+  li { cursor: pointer; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header><h1>DevResearch</h1><span id="stats"></span></header>
+<p id="error" role="alert"></p>
+<main>
+  <div>
+    <section>
+      <h2>1. Connect a repository</h2>
+      <form id="connect">
+        <input name="url" placeholder="https://github.com/owner/repo" required aria-label="Repository URL">
+        <button>Connect and index</button>
+      </form>
+    </section>
+    <section>
+      <h2>2. Create a task</h2>
+      <form id="task">
+        <select name="project" required aria-label="Project"></select>
+        <input name="title" placeholder="Title" aria-label="Title">
+        <textarea name="description" rows="4" placeholder="What should change?" aria-label="Description"></textarea>
+        <input name="issue" type="number" min="1" placeholder="or a GitHub issue number" aria-label="Issue number">
+        <button>Create and run</button>
+      </form>
+    </section>
+    <section><h2>Recent runs</h2><ul id="runs"></ul></section>
+  </div>
+  <div id="detail" hidden>
+    <section>
+      <h2 id="heading"></h2>
+      <div id="steps"></div>
+      <div id="summary"></div>
+      <p>
+        <button id="approve">Approve and open pull request</button>
+        <button id="reject">Reject</button>
+      </p>
+    </section>
+    <section><h2>Timeline</h2><pre id="timeline"></pre></section>
+    <section><h2>Diff</h2><pre id="diff"></pre></section>
+    <section><h2>Plan, research, review and tests</h2><pre id="details"></pre></section>
+  </div>
+</main>
+<script>
+// All server data is inserted with textContent, never as HTML: it can contain
+// text from untrusted repositories.
+const $ = (id) => document.getElementById(id);
+const STEPS = ["requirements", "research", "codebase", "planner", "coder", "tester", "reviewer"];
+let current = null, lastEvent = 0, seen = new Set(), latest = "";
+
+async function api(path, body, method) {
+  const headers = { "Content-Type": "application/json" };
+  const key = sessionStorage.getItem("apiKey");
+  if (key) headers["X-API-Key"] = key;
+  const response = await fetch(path, {
+    method: method || (body ? "POST" : "GET"), headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.status === 401) {
+    const entered = prompt("API key");
+    if (entered) { sessionStorage.setItem("apiKey", entered); return api(path, body, method); }
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.detail;
+    throw new Error(Array.isArray(detail) ? detail.map((d) => d.msg).join("; ") : detail || response.statusText);
+  }
+  return data;
+}
+
+const showError = (error) => { $("error").textContent = error.message; };
+const guard = (fn) => async (...args) => {
+  $("error").textContent = "";
+  try { await fn(...args); } catch (error) { showError(error); }
+};
+
+async function refresh() {
+  const [projects, runs, stats] = await Promise.all([api("/projects"), api("/runs"), api("/stats")]);
+  const select = $("task").project, chosen = select.value;
+  select.replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
+  if (chosen) select.value = chosen;
+  $("runs").replaceChildren(...runs.map((run) => {
+    const item = document.createElement("li");
+    item.tabIndex = 0;
+    item.textContent = `Run ${run.id} (task ${run.task_id}): ${run.status}`;
+    item.onclick = item.onkeydown = (e) => { if (!e.key || e.key === "Enter") open(run.id); };
+    return item;
+  }));
+  $("stats").textContent = `${stats.runs} runs` +
+    (stats.success_rate === null ? "" : `, ${Math.round(stats.success_rate * 100)}% successful`);
+}
+
+function open(id) {
+  current = id; lastEvent = 0; seen = new Set(); latest = "";
+  $("timeline").textContent = "";
+  $("detail").hidden = false;
+  guard(poll)();
+}
+
+function renderDiff(diff) {
+  $("diff").replaceChildren(...(diff || "No changes yet.").split("\n").map((line) => {
+    const span = document.createElement("span");
+    span.textContent = line + "\n";
+    if (line.startsWith("@@")) span.className = "hunk";
+    else if (line.startsWith("+")) span.className = "add";
+    else if (line.startsWith("-")) span.className = "del";
+    return span;
+  }));
+}
+
+async function poll() {
+  const id = current;
+  if (id === null) return;
+  const [run, events] = await Promise.all([api(`/runs/${id}`), api(`/runs/${id}/events?after=${lastEvent}`)]);
+  if (id !== current) return;
+  for (const event of events) {
+    if (event.id <= lastEvent) continue;
+    lastEvent = event.id; seen.add(event.agent); latest = event.agent;
+    const time = new Date(event.timestamp).toLocaleTimeString();
+    $("timeline").textContent += `${time}  ${event.agent}: ${event.message}\n`;
+  }
+  const running = ["queued", "running", "publishing"].includes(run.status);
+  $("heading").textContent = `Run ${run.id}: ${run.status}`;
+  $("steps").replaceChildren(...STEPS.map((step) => {
+    const chip = document.createElement("span");
+    chip.textContent = step;
+    chip.className = running && step === latest ? "now" : seen.has(step) ? "done" : "";
+    return chip;
+  }));
+  $("approve").disabled = run.status !== "awaiting_approval";
+  $("reject").disabled = !["awaiting_approval", "rejected_by_review"].includes(run.status);
+  $("summary").replaceChildren();
+  $("summary").textContent = [run.error, run.branch && `Branch: ${run.branch}`, `Attempts: ${run.iterations}`].filter(Boolean).join(" · ");
+  if (run.pr_url && run.pr_url.startsWith("https://github.com/")) {
+    const link = document.createElement("a");
+    link.href = run.pr_url; link.textContent = " View pull request"; link.target = "_blank"; link.rel = "noopener";
+    $("summary").append(link);
+  }
+  const names = ["diff", "plan", "research", "review", "tests", "usage"];
+  const parts = await Promise.all(names.map((n) => api(`/runs/${id}/${n}`)));
+  if (id !== current) return;
+  const data = Object.assign({}, ...parts);
+  renderDiff(data.diff);
+  delete data.diff;
+  $("details").textContent = JSON.stringify(data, null, 2);
+}
+
+$("connect").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  const form = e.target, button = form.querySelector("button"), url = form.url.value.trim();
+  button.disabled = true;
+  try {
+    // Reuse a half-finished project so that retrying does not create duplicates.
+    let project = (await api("/projects")).find((p) => p.github_url === url);
+    if (!project) project = await api("/projects", { name: url.replace(/\/$/, "").split("/").pop(), github_url: url });
+    const base = `/projects/${project.id}`;
+    try { await api(`${base}/repository`); }
+    catch { await api(`${base}/repository`, { github_url: url }); }
+    button.textContent = "Cloning…";
+    await api(`${base}/repository/clone`, undefined, "POST");
+    button.textContent = "Indexing…";
+    await api(`${base}/index`, undefined, "POST");
+    form.reset();
+    await refresh();
+  } finally { button.disabled = false; button.textContent = "Connect and index"; }
+});
+
+$("task").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const task = await api("/tasks", {
+    project_id: Number(form.project.value),
+    title: form.title.value || null,
+    description: form.description.value,
+    issue_number: form.issue.value ? Number(form.issue.value) : null,
+  });
+  const run = await api(`/tasks/${task.id}/run`, undefined, "POST");
+  await refresh();
+  open(run.id);
+});
+
+$("approve").onclick = guard(async () => {
+  if (!confirm("Push this branch to GitHub and open a pull request?")) return;
+  $("approve").disabled = true;
+  try { await api(`/runs/${current}/approve`, undefined, "POST"); }
+  finally { await poll(); await refresh(); }
+});
+$("reject").onclick = guard(async () => {
+  await api(`/runs/${current}/reject`, undefined, "POST");
+  await poll(); await refresh();
+});
+
+guard(refresh)();
+(async function loop() {
+  if (current !== null && !document.hidden) {
+    await poll().catch(showError);
+    await refresh().catch(showError);
+  }
+  setTimeout(loop, 3000);
+})();
+</script>
+</body>
+</html>
