@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from app.api.routes.analytics import router as analytics_router
 from app.api.routes.indexing import router as indexing_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.repositories import router as repositories_router
@@ -57,6 +58,7 @@ for router in (
     search_router,
     tasks_router,
     runs_router,
+    analytics_router,
 ):
     app.include_router(router)
 

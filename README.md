@@ -58,7 +58,8 @@ The target must be a local git repository. The agent works on a copy and writes
 |---|---|
 | `POST/GET /projects`, `GET /projects/{id}` | Projects |
 | `POST/GET /projects/{id}/repository`, `POST .../clone` | Connect and clone |
-| `POST /projects/{id}/index`, `GET .../status` | Build the code index |
+| `POST /projects/{id}/repository/sync` | Pull the latest commits |
+| `POST /projects/{id}/index`, `GET .../status` | Index in the background; only changed files are embedded |
 | `POST /projects/{id}/search` | Hybrid code search |
 | `POST/GET /tasks`, `GET /tasks/{id}` | Tasks (optionally from `issue_number`) |
 | `POST /tasks/{id}/run` | Start a run |
@@ -66,6 +67,22 @@ The target must be a local git repository. The agent works on a copy and writes
 | `GET /runs/{id}/{research,plan,diff,tests,review,usage}` | Results |
 | `POST /runs/{id}/approve`, `.../reject` | Human decision (approve opens the PR) |
 | `GET /stats` | Run counts and success rate |
+| `GET /analytics?days=&project_id=` | Success rate, attempts, duration, tokens, cost, failure types |
+| `GET /analytics/runs.csv` | One row per run for further analysis |
+
+## Scale
+
+Indexing runs in the background, embeds in batches of 64 and skips unchanged
+files. Search uses a pgvector HNSW index and a trigram index.
+
+To measure it on your machine:
+
+```bash
+cd backend
+python -m scripts.benchmark_scale --repo /path/to/a/large/repo
+```
+
+No measurements are published here yet.
 
 ## Testing
 
@@ -83,6 +100,8 @@ CI runs both, lints, builds the sandbox and validates the benchmark dataset.
   `SANDBOX_TEST_COMMAND`). Other languages can be indexed and searched only.
 - Projects that need services (databases, queues) cannot be tested, because the
   sandbox has no network.
+- Files over 300 KB are not indexed. Indexing is one background thread, and
+  every file is still read to detect changes.
 - A single-user, local tool: one run at a time in a background thread, and a
   personal access token instead of GitHub OAuth.
 - Agents are fixed pipeline steps; they do not choose their own tools.

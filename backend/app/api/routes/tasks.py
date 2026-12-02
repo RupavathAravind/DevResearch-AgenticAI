@@ -76,6 +76,9 @@ def start_run(task_id: int, db: Session = Depends(get_db)):
     if repository is None or repository.status != "ready":
         raise HTTPException(status.HTTP_409_CONFLICT, "Clone the repository first")
 
+    if repository.index_status == "indexing":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Indexing is still in progress")
+
     if not db.scalar(
         select(CodeChunk.id).where(CodeChunk.repository_id == repository.id).limit(1)
     ):

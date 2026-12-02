@@ -7,8 +7,9 @@ import pytest
 from app.execution.sandbox import DockerSandbox, count_tests, evaluate
 from app.llm.client import HTTPClient, LLMError, extract_json
 from app.tools.filesystem import Workspace, WorkspaceError
-from app.tools.git import GitError, GitService, auth_env, parse_github_url
+from app.tools.git import GitError, GitService, auth_env, parse_github_url, run_git
 from app.tools.web_research import Source, classify_url, rank_sources
+from conftest import git
 
 
 @pytest.mark.parametrize(
@@ -227,3 +228,17 @@ def test_llm_client_does_not_retry_bad_requests(monkeypatch):
 
     server.shutdown()
     assert len(seen) == 1
+
+
+def test_base_clone_can_be_updated(sample_repo, tmp_path):
+    service = GitService(tmp_path)
+    base = tmp_path / "base"
+    run_git(["clone", "--", str(sample_repo), str(base)])
+    (sample_repo / "new.py").write_text("x = 1\n")
+    git(sample_repo, "add", "-A")
+    git(sample_repo, "commit", "-m", "more")
+
+    sha = service.update_repository(base, "main")
+
+    assert sha == service.get_commit_sha(sample_repo)
+    assert (base / "new.py").exists()

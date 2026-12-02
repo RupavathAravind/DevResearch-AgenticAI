@@ -130,7 +130,9 @@ class RepositoryInspector:
                     path=relative.as_posix(),
                     extension=path.suffix.lower(),
                     size_bytes=size,
-                    line_count=self._count_lines(path),
+                    line_count=(
+                        self._count_lines(path) if size <= self.MAX_INDEXABLE_BYTES else 0
+                    ),
                     language=language,
                     file_type=file_type,
                     indexable=(

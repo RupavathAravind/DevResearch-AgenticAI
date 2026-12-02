@@ -4,7 +4,7 @@
 |---|---|
 | `api/`, `main.py` | HTTP routes, schemas, request protection |
 | `models/`, `database.py` | SQLAlchemy models |
-| `services/` | Inspection, parsing, chunking, indexing, search, run lifecycle |
+| `services/` | Inspection, parsing, chunking, ingestion, search, run lifecycle, analytics |
 | `rag/` | Embedding providers and hybrid ranking |
 | `agents/` | State, prompts, output schemas, nodes, LangGraph wiring |
 | `llm/` | LLM client, JSON validation, token and cost tracking |
@@ -22,6 +22,12 @@
   or nothing.
 - **Hybrid retrieval**: `0.5 × semantic + 0.3 × keyword (BM25) + 0.2 × symbol/path`.
   Vector and keyword queries both nominate candidates.
+- **Incremental ingestion**: each file is fingerprinted together with the chunker,
+  parser and embedding model. Only changed files are re-embedded, in one
+  transaction, so a failed run keeps the old index.
+- **Search indexes**: HNSW (cosine) with iterative scans, because one index is
+  shared by all repositories and results are filtered afterwards; a trigram index
+  serves keyword candidates.
 - **Run state** is stored as one JSON document per run, plus an event table for the
   timeline.
 - Each run works in its own clone on branch `devresearch/task-<id>-run-<id>`.

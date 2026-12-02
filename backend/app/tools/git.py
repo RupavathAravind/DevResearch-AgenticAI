@@ -124,6 +124,24 @@ class GitService:
 
         return repository_path
 
+    def update_repository(
+        self,
+        repository_path: Path,
+        branch: str,
+        token: str | None = None,
+    ) -> str:
+        """Bring the base clone up to date with its remote branch."""
+
+        branch = validate_branch(branch)
+        run_git(
+            ["fetch", "--", "origin", branch],
+            cwd=repository_path,
+            env=auth_env(token) if token else None,
+        )
+        # Safe: agents work in separate clones, never in this checkout.
+        run_git(["reset", "--hard", "FETCH_HEAD"], cwd=repository_path)
+        return self.get_commit_sha(repository_path)
+
     def get_commit_sha(self, repository_path: Path) -> str:
         return run_git(["rev-parse", "HEAD"], cwd=repository_path, timeout=30).strip()
 

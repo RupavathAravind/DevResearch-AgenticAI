@@ -33,6 +33,14 @@ jobs:
       - run: ruff check .
       - run: alembic upgrade head
         working-directory: backend
+      - name: Migrations can be reversed
+        run: alembic downgrade b7c1d2e3f4a5 && alembic upgrade head
+        working-directory: backend
+      - name: Scale benchmark smoke test
+        run: python -m scripts.benchmark_scale --synthetic 300
+        working-directory: backend
+        env:
+          EMBEDDING_PROVIDER: hash
       - run: pytest -q
         working-directory: backend
         env:

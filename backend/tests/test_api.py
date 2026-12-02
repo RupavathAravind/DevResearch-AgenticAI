@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Repository  # noqa: E402
-from app.services import run_service  # noqa: E402
+from app.services import index_service, run_service  # noqa: E402
 from app.tools.git import GitService  # noqa: E402
 from conftest import LocalSandbox, ScriptedLLM  # noqa: E402
 
@@ -52,6 +52,8 @@ def test_full_flow(sample_repo, replies, tmp_path, monkeypatch):
         lambda fn, run_id: fn(run_id, llm=llm, sandbox=LocalSandbox()),
     )
 
+    monkeypatch.setattr(index_service.executor, "submit", lambda fn, repo_id: fn(repo_id))
+
     with TestClient(app) as client:
         assert client.post("/projects", json={"name": "x", "github_url": "file:///"}).status_code == 422
         project = client.post("/projects", json={"name": "s", "github_url": URL}).json()
@@ -66,8 +68,25 @@ def test_full_flow(sample_repo, replies, tmp_path, monkeypatch):
             repository.default_branch = "main"
             db.commit()
 
-        assert client.post(f"{base}/index").json()["chunks_created"] > 0
-        assert client.get(f"{base}/index/status").json()["indexed"]
+        assert client.post(f"{base}/index").status_code == 202
+        first = client.get(f"{base}/index/status").json()
+        assert first["status"] == "indexed", first["error"]
+        assert first["last_run"]["chunks_created"] == first["chunks"] > 0
+
+        # Unchanged files are not embedded again; changed and deleted ones are handled.
+        client.post(f"{base}/index")
+        again = client.get(f"{base}/index/status").json()
+        assert again["last_run"]["chunks_created"] == 0
+        assert again["chunks"] == first["chunks"]
+
+        (sample_repo / "extra.py").write_text("EXTRA = 1\n")
+        client.post(f"{base}/index")
+        assert client.get(f"{base}/index/status").json()["files"] == first["files"] + 1
+        (sample_repo / "extra.py").unlink()
+        client.post(f"{base}/index")
+        removed = client.get(f"{base}/index/status").json()
+        assert removed["last_run"]["files_removed"] == 1
+        assert removed["chunks"] == first["chunks"]
         found = client.post(f"{base}/search", json={"query": "SESSION_TIMEOUT"}).json()
         assert found["results"]
 
@@ -99,4 +118,10 @@ def test_full_flow(sample_repo, replies, tmp_path, monkeypatch):
         assert FakeGit.pushed == [(URL, run["branch"])]
         assert client.post(f"/runs/{run_id}/reject").status_code == 409
         assert client.get("/stats").json()["runs"] >= 1
+        report = client.get(f"/analytics?project_id={project['id']}").json()
+        assert report["totals"]["successful"] == 1
+        assert report["totals"]["input_tokens"] > 0
+        export = client.get(f"/analytics/runs.csv?project_id={project['id']}")
+        assert export.headers["content-type"].startswith("text/csv")
+        assert len(export.text.strip().splitlines()) == 2
         assert "DevResearch" in client.get("/").text
