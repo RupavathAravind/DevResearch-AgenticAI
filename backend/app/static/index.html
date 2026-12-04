@@ -52,6 +52,16 @@
         <button type="button" id="sync">Pull latest and re-index</button>
       </form>
     </section>
+    <section>
+      <h2>3. Ask the codebase</h2>
+      <form id="ask">
+        <textarea name="question" rows="2" placeholder="Where is authentication handled?" aria-label="Question" required maxlength="1000"></textarea>
+        <button>Ask</button>
+        <button type="button" id="analyze">Write full report</button>
+        <button type="button" id="codestats">Code statistics</button>
+      </form>
+      <p>Uses the project selected above.</p>
+    </section>
     <section><h2>Recent runs</h2><ul id="runs"></ul></section>
   </div>
   <div>
@@ -61,6 +71,10 @@
     <div id="days"></div>
     <div id="failures"></div>
     <button id="export" type="button">Download runs as CSV</button>
+  </section>
+  <section id="insight" hidden>
+    <h2 id="insight-title"></h2>
+    <pre id="insight-body"></pre>
   </section>
   <div id="detail" hidden>
     <section>
@@ -256,6 +270,65 @@ $("sync").onclick = guard(async () => {
     await api(`${base}/index`, undefined, "POST");
     await waitForIndex(base, button);
   } finally { button.disabled = false; button.textContent = "Pull latest and re-index"; }
+});
+
+function selectedProject() {
+  const id = Number($("task").project.value);
+  if (!id) throw new Error("Connect a repository first.");
+  return id;
+}
+
+// textContent only: answers and reports are built from untrusted repository text.
+function showInsight(title, body) {
+  $("insight").hidden = false;
+  $("insight-title").textContent = title;
+  $("insight-body").textContent = body;
+}
+
+const cite = (c) => `  [${c.source}] ${c.file_path}:${c.start_line}-${c.end_line}`;
+const answerText = (a) => [a.answer, a.grounded ? "" : "(not confirmed by any cited source)", ...a.citations.map(cite)]
+  .filter(Boolean).join("\n");
+
+$("ask").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  const project = selectedProject(), question = e.target.question.value;
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  showInsight("Answer", "Searching the code and asking the model…");
+  try {
+    showInsight("Answer", answerText(await api(`/projects/${project}/ask`, { question })));
+  } catch (error) {
+    showInsight("Answer", "");
+    throw error;
+  } finally { button.disabled = false; }
+});
+
+$("analyze").onclick = guard(async () => {
+  const project = selectedProject(), button = $("analyze");
+  button.disabled = true;
+  try {
+    let report = await api(`/projects/${project}/analyze`, undefined, "POST");
+    showInsight("Codebase report", "Writing the report…");
+    while (["queued", "running"].includes(report.status)) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      report = await api(`/reports/${report.id}`);
+    }
+    if (report.status !== "completed") throw new Error(report.error || "Report failed");
+    showInsight(`Codebase report ${report.id}`,
+      report.result.findings.map((f) => `${f.question}\n${answerText(f)}`).join("\n\n"));
+  } finally { button.disabled = false; }
+});
+
+$("codestats").onclick = guard(async () => {
+  const s = await api(`/projects/${selectedProject()}/codebase-stats`);
+  const rows = (items) => items.map((i) => `  ${i.name}: ${i.files} files, ${i.lines} lines`);
+  showInsight("Code statistics", [
+    `${s.files} files, ${s.lines} lines, ${s.chunks} chunks`,
+    "Languages", ...rows(s.languages),
+    "Modules", ...rows(s.modules),
+    "Largest functions and classes",
+    ...s.largest_symbols.map((x) => `  ${x.name} (${x.lines} lines) ${x.file_path}:${x.start_line}`),
+  ].join("\n"));
 });
 
 $("export").onclick = guard(async () => {

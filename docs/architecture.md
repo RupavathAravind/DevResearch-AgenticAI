@@ -5,7 +5,7 @@
 | `api/`, `main.py` | HTTP routes, schemas, request protection |
 | `models/`, `database.py` | SQLAlchemy models |
 | `services/` | Inspection, parsing, chunking, ingestion, search, run lifecycle, analytics |
-| `rag/` | Embedding providers and hybrid ranking |
+| `rag/` | Embedding providers, hybrid ranking and cited answers |
 | `agents/` | State, prompts, output schemas, nodes, LangGraph wiring |
 | `llm/` | LLM client, JSON validation, token and cost tracking |
 | `tools/` | Guarded file access, git, GitHub, web research |

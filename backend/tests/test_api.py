@@ -6,6 +6,7 @@ Runs in CI. Locally:  docker compose up -d && alembic upgrade head
 Point DATABASE_URL at a disposable database: the test writes rows into it.
 """
 
+import json
 import os
 
 import pytest
@@ -17,10 +18,12 @@ os.environ["EMBEDDING_PROVIDER"] = "hash"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.api.routes.intelligence import get_llm  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
+from app.llm.client import Completion  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Repository  # noqa: E402
-from app.services import index_service, run_service  # noqa: E402
+from app.services import index_service, report_service, run_service  # noqa: E402
 from app.tools.git import GitService  # noqa: E402
 from conftest import LocalSandbox, ScriptedLLM  # noqa: E402
 
@@ -89,6 +92,32 @@ def test_full_flow(sample_repo, replies, tmp_path, monkeypatch):
         assert removed["chunks"] == first["chunks"]
         found = client.post(f"{base}/search", json={"query": "SESSION_TIMEOUT"}).json()
         assert found["results"]
+
+        # Codebase questions, statistics and the report task.
+        class Answering:
+            def complete(self, system, prompt):
+                return Completion(json.dumps({"answer": "In settings [1].", "citations": [1]}), 10, 5)
+
+        app.dependency_overrides[get_llm] = Answering
+        monkeypatch.setattr(report_service.executor, "submit", lambda fn, *args: fn(*args))
+        try:
+            answer = client.post(f"{base}/ask", json={"question": "SESSION_TIMEOUT"}).json()
+            assert answer["grounded"] and answer["citations"][0]["file_path"]
+            assert client.post(f"{base}/ask", json={"question": "  "}).status_code == 422
+            assert client.get(f"{base}/codebase-stats").json()["files"] == removed["files"]
+
+            started = client.post(f"{base}/analyze")
+            assert started.status_code == 202
+            report = client.get(f"/reports/{started.json()['id']}").json()
+            assert report["status"] == "completed", report["error"]
+            assert len(report["result"]["findings"]) == 5
+            assert client.get(f"{base}/reports").json()[0]["id"] == report["id"]
+            assert "settings" in client.get(f"/reports/{report['id']}/markdown").text
+
+            custom = client.post(f"{base}/analyze", json={"questions": ["One?"]}).json()
+            assert len(client.get(f"/reports/{custom['id']}").json()["result"]["findings"]) == 1
+        finally:
+            app.dependency_overrides.clear()
 
         task = client.post(
             "/tasks", json={"project_id": project["id"], "title": "Fix timeout"}
