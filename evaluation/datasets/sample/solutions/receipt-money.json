@@ -1,0 +1,5 @@
+[
+  ["shop/receipt.py", "from shop.cart import Cart\n", "from shop.cart import Cart\nfrom shop.pricing import line_total\n"],
+  ["shop/receipt.py", "    lines = [f\"{name} x{quantity}\" for name, _, quantity in cart.items]", "    lines = [\n        f\"{name} x{quantity}: {line_total(price, quantity):.2f}\"\n        for name, price, quantity in cart.items\n    ]"],
+  ["shop/receipt.py", "{cart.total()}", "{cart.total():.2f}"]
+]

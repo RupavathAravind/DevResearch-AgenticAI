@@ -1,15 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.database import get_db
-from app.models import Project, Repository
 from app.api.schemas.search import (
     CodeSearchRequest,
     CodeSearchResponse,
     CodeSearchResult,
 )
+from app.database import get_db
+from app.models import Project, Repository
 from app.services.code_search import CodeSearchService
-
 
 router = APIRouter(
     prefix="/projects",

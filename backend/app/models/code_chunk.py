@@ -4,6 +4,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -16,6 +17,21 @@ from app.database import Base
 
 class CodeChunk(Base):
     __tablename__ = "code_chunks"
+    __table_args__ = (
+        Index(
+            "ix_code_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "ix_code_chunks_content_trgm",
+            "content",
+            postgresql_using="gin",
+            postgresql_ops={"content": "gin_trgm_ops"},
+        ),
+        Index("ix_code_chunks_repository_file", "repository_id", "file_path"),
+    )
 
     id: Mapped[int] = mapped_column(
         primary_key=True,
@@ -70,6 +86,9 @@ class CodeChunk(Base):
         Text,
         nullable=False,
     )
+
+    # Fingerprint of the source file, used to skip unchanged files.
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     embedding: Mapped[list[float] | None] = mapped_column(
         Vector(384),
