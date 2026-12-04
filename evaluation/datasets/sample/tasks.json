@@ -1,0 +1,20 @@
+[
+  {
+    "id": "bulk-discount",
+    "difficulty": "level1",
+    "title": "Bulk discount is not applied at exactly 10 items",
+    "description": "Customers who buy 10 or more of an item should get the bulk discount. Buying exactly 10 currently gets no discount."
+  },
+  {
+    "id": "reject-bad-quantity",
+    "difficulty": "level2",
+    "title": "Reject invalid quantities and prices",
+    "description": "Cart.add must raise ValueError when quantity is less than 1 or price is negative. A price of zero is allowed."
+  },
+  {
+    "id": "receipt-money",
+    "difficulty": "level3",
+    "title": "Show line totals on receipts",
+    "description": "Each receipt line must read '<name> x<quantity>: <line total>' with the line total after any bulk discount and two decimal places, and the last line 'Total: <total>' with two decimal places."
+  }
+]

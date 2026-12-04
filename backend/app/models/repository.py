@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -46,6 +46,13 @@ class Repository(Base):
         nullable=False,
         default="not_cloned",
     )
+
+    # not_indexed, indexing, indexed or failed
+    index_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="not_indexed", server_default="not_indexed"
+    )
+    index_stats: Mapped[dict | None] = mapped_column(JSON)
+    index_error: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

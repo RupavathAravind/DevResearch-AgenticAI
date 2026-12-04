@@ -1,15 +1,20 @@
+import shutil
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.api.schemas.repository import (
     RepositoryCreate,
     RepositoryResponse,
 )
+from app.config import get_settings
 from app.database import get_db
 from app.models.project import Project
 from app.models.repository import Repository
-
-from app.tools.git import GitError, GitService
+from app.services import index_service
+from app.tools.git import GitError, GitService, parse_github_url, validate_branch
 
 router = APIRouter(
     prefix="/projects/{project_id}/repository",
@@ -50,11 +55,19 @@ def create_repository(
             detail="Project already has a repository",
         )
 
+    try:
+        parse_github_url(repository_data.github_url)
+        if repository_data.default_branch:
+            validate_branch(repository_data.default_branch)
+    except GitError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
     # 3. Create repository
     repository = Repository(
         project_id=project_id,
         github_url=repository_data.github_url,
-        default_branch=repository_data.default_branch,
+        # Empty means "detect it when cloning".
+        default_branch=repository_data.default_branch or "",
         status="not_cloned",
     )
 
@@ -122,24 +135,36 @@ def clone_repository(
     if repository.status == "ready":
         return repository
 
-    repository.status = "cloning"
+    # Claim the clone atomically so concurrent requests cannot collide.
+    claimed = db.execute(
+        update(Repository)
+        .where(Repository.id == repository.id, Repository.status != "cloning")
+        .values(status="cloning")
+    ).rowcount
     db.commit()
-    db.refresh(repository)
 
+    if not claimed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Clone already in progress")
+
+    db.refresh(repository)
     git_service = GitService()
+    # Remove anything left behind by an interrupted earlier attempt.
+    shutil.rmtree(
+        git_service.workspace_root / f"project_{project_id}" / "repository",
+        ignore_errors=True,
+    )
 
     try:
         repository_path = git_service.clone_repository(
             repository.github_url,
             project_id,
-        )
-
-        commit_sha = git_service.get_commit_sha(
-            repository_path,
+            branch=repository.default_branch or None,
+            token=get_settings().github_token,
         )
 
         repository.local_path = str(repository_path)
-        repository.commit_sha = commit_sha
+        repository.commit_sha = git_service.get_commit_sha(repository_path)
+        repository.default_branch = git_service.current_branch(repository_path)
         repository.status = "ready"
 
         db.commit()
@@ -147,11 +172,59 @@ def clone_repository(
 
         return repository
 
-    except GitError as exc:
+    except (GitError, OSError) as exc:
         repository.status = "failed"
         db.commit()
 
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
         ) from exc
+
+
+@router.post("/sync", response_model=RepositoryResponse)
+def sync_repository(
+    project_id: int,
+    db: Session = Depends(get_db),
+) -> Repository:
+    """Pull the latest commits. Re-index afterwards to update search."""
+
+    repository = (
+        db.query(Repository)
+        .filter(Repository.project_id == project_id)
+        .first()
+    )
+
+    if repository is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Repository not found")
+
+    if repository.index_status == "indexing" or index_service.has_active_run(db, project_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Repository is in use")
+
+    claimed = db.execute(
+        update(Repository)
+        .where(Repository.id == repository.id, Repository.status == "ready")
+        .values(status="cloning")
+    ).rowcount
+    db.commit()
+
+    if not claimed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Clone the repository first")
+
+    db.refresh(repository)
+
+    try:
+        repository.commit_sha = GitService().update_repository(
+            Path(repository.local_path),
+            repository.default_branch,
+            token=get_settings().github_token,
+        )
+    except (GitError, OSError) as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    finally:
+        # The previous checkout is still usable even if the fetch failed.
+        repository.status = "ready"
+        db.commit()
+
+    db.refresh(repository)
+    return repository
