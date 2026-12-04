@@ -17,6 +17,19 @@ requirements → research → code retrieval → plan → baseline tests → cod
                                                     human approval → commit, push, PR
 ```
 
+## Understand a codebase
+
+Besides fixing tasks, DevResearch answers questions about an indexed repository:
+
+- **Ask** (retrieval-augmented generation): hybrid search picks code chunks, the model
+  answers from them and cites files and lines. Citations that point to no supplied source
+  are dropped, and an answer without a valid citation is marked as not confirmed. A cited
+  answer can still be wrong, so check the lines.
+- **Analyze**: a background task that asks five standard questions (or yours), combines
+  the answers with codebase statistics and saves a report, downloadable as Markdown.
+- **Codebase statistics**: files and lines by language and module, and the largest files,
+  functions and classes. No model needed.
+
 ## Stack
 
 Python 3.11+, FastAPI, LangGraph, PostgreSQL + pgvector, Tree-sitter,
@@ -46,10 +59,13 @@ Open <http://localhost:8000> for the dashboard, or `/docs` for the API.
 ```bash
 cd backend
 python -m app.cli search --repo /path/to/repo "session timeout"
+python -m app.cli stats --repo /path/to/repo
+python -m app.cli ask --repo /path/to/repo "Where are sessions expired?"    # needs an LLM key
+python -m app.cli analyze --repo /path/to/repo --output report.md          # needs an LLM key
 python -m app.cli run --repo /path/to/repo --title "Fix the timeout" --output ../out
 ```
 
-The target must be a local git repository. The agent works on a copy and writes
+For `run`, the target must be a local git repository. The agent works on a copy and writes
 `changes.diff` and `report.json` to the output folder.
 
 ## API
@@ -61,6 +77,10 @@ The target must be a local git repository. The agent works on a copy and writes
 | `POST /projects/{id}/repository/sync` | Pull the latest commits |
 | `POST /projects/{id}/index`, `GET .../status` | Index in the background; only changed files are embedded |
 | `POST /projects/{id}/search` | Hybrid code search |
+| `POST /projects/{id}/ask` | Answer a question with file and line citations |
+| `POST /projects/{id}/analyze`, `GET /projects/{id}/reports` | Start and list codebase reports |
+| `GET /reports/{id}`, `GET /reports/{id}/markdown` | Read or download a report |
+| `GET /projects/{id}/codebase-stats` | Size and structure of the indexed code |
 | `POST/GET /tasks`, `GET /tasks/{id}` | Tasks (optionally from `issue_number`) |
 | `POST /tasks/{id}/run` | Start a run |
 | `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/events?after=` | Follow progress |

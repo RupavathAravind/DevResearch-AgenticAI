@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.routes.analytics import router as analytics_router
 from app.api.routes.indexing import router as indexing_router
+from app.api.routes.intelligence import router as intelligence_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.repositories import router as repositories_router
 from app.api.routes.runs import router as runs_router
@@ -15,6 +16,7 @@ from app.api.routes.tasks import router as tasks_router
 from app.api.security import check_request
 from app.config import get_settings
 from app.database import SessionLocal
+from app.services import report_service
 from app.services.run_service import recover_interrupted
 
 settings = get_settings()
@@ -24,6 +26,7 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         recover_interrupted(db)
+        report_service.recover_interrupted(db)
     yield
 
 
@@ -59,6 +62,7 @@ for router in (
     tasks_router,
     runs_router,
     analytics_router,
+    intelligence_router,
 ):
     app.include_router(router)
 
