@@ -161,7 +161,13 @@ class HTTPClient:
         request = urllib.request.Request(
             self.base_url + path,
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", **headers},
+            # Some providers (Groq, behind Cloudflare) reject urllib's default
+            # User-Agent with "403 error code: 1010".
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "DevResearch/1.0",
+                **headers,
+            },
             method="POST",
         )
 
