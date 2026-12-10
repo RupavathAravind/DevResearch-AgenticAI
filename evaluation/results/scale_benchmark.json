@@ -1,0 +1,222 @@
+{
+  "benchmark": "scale (indexing, incremental re-index, hybrid search latency)",
+  "repository": "https://github.com/pallets/flask",
+  "command": "cd backend && python -m scripts.benchmark_scale --repo <flask clone> --queries ../evaluation/benchmarks/flask_queries.txt --warmup 1 --rounds 3 --change-files 2 --output ../evaluation/results/scale_runs/runN.json",
+  "environment": {
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "cpu_cores_threads": "6/12",
+    "ram_gb": 7.3,
+    "os": "Microsoft Windows 11 Home Single Language build 26300",
+    "power": "on AC power, Windows Balanced power plan",
+    "gpu_used": false,
+    "python": "3.11.9",
+    "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "pgvector": "0.8.7",
+    "embedding_provider": "local",
+    "embedding_model": "all-MiniLM-L6-v2",
+    "machine": "Windows-10-10.0.26300-SP0"
+  },
+  "notes": [
+    "Search latency is end to end per query: MiniLM query embedding on CPU, pgvector HNSW candidate query, pg_trgm ILIKE candidate query, and Python re-ranking (top 8).",
+    "No retrieval relevance labels exist in evaluation/, so recall/MRR are not measured.",
+    "files_discovered includes files that produced no chunks; files_indexed is what was embedded."
+  ],
+  "constant_across_runs": {
+    "source": "<flask clone>",
+    "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+    "files_discovered": 235,
+    "files_indexed": 135,
+    "files_skipped": 3,
+    "loc_indexed": 19873,
+    "chunks": 1790,
+    "chunks_by_language": {
+      "css": 4,
+      "html": 21,
+      "json": 2,
+      "markdown": 6,
+      "python": 1725,
+      "sql": 2,
+      "text": 10,
+      "toml": 10,
+      "yaml": 10
+    },
+    "python_chunks_by_node_type": {
+      "class": 160,
+      "function": 1462,
+      "module": 103
+    },
+    "files_changed": [
+      "docs/conf.py",
+      "examples/celery/make_celery.py"
+    ],
+    "files_reembedded_on_reindex": 2,
+    "files_unchanged_on_reindex": 133,
+    "chunks_after_reindex": 1791,
+    "distinct_queries": 60,
+    "warmup_searches": 60,
+    "searches": 180
+  },
+  "median_of_3_runs": {
+    "full_index_seconds": 43.4,
+    "files_per_second": 3.1,
+    "loc_per_second": 458,
+    "reindex_after_one_change_seconds": 0.4,
+    "reindex_speedup": 98.7,
+    "search_ms_p50": 80.7,
+    "search_ms_p95": 110.8,
+    "search_ms_p99": 123.7,
+    "search_ms_mean": 82.7
+  },
+  "runs": [
+    {
+      "source": "<flask clone>",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "machine": "Windows-10-10.0.26300-SP0",
+      "python": "3.11.9",
+      "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+      "pgvector": "0.8.7",
+      "embedding_provider": "local",
+      "embedding_model": "all-MiniLM-L6-v2",
+      "files_discovered": 235,
+      "files_indexed": 135,
+      "files_skipped": 3,
+      "loc_indexed": 19873,
+      "chunks": 1790,
+      "chunks_by_language": {
+        "css": 4,
+        "html": 21,
+        "json": 2,
+        "markdown": 6,
+        "python": 1725,
+        "sql": 2,
+        "text": 10,
+        "toml": 10,
+        "yaml": 10
+      },
+      "python_chunks_by_node_type": {
+        "class": 160,
+        "function": 1462,
+        "module": 103
+      },
+      "full_index_seconds": 43.4,
+      "files_per_second": 3.1,
+      "loc_per_second": 458,
+      "files_changed": [
+        "docs/conf.py",
+        "examples/celery/make_celery.py"
+      ],
+      "reindex_after_one_change_seconds": 0.4,
+      "files_reembedded_on_reindex": 2,
+      "files_unchanged_on_reindex": 133,
+      "chunks_after_reindex": 1791,
+      "reindex_speedup": 99.6,
+      "distinct_queries": 60,
+      "warmup_searches": 60,
+      "search_ms_p50": 73.6,
+      "search_ms_p95": 96.7,
+      "search_ms_p99": 103.5,
+      "search_ms_mean": 75.3,
+      "searches": 180
+    },
+    {
+      "source": "<flask clone>",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "machine": "Windows-10-10.0.26300-SP0",
+      "python": "3.11.9",
+      "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+      "pgvector": "0.8.7",
+      "embedding_provider": "local",
+      "embedding_model": "all-MiniLM-L6-v2",
+      "files_discovered": 235,
+      "files_indexed": 135,
+      "files_skipped": 3,
+      "loc_indexed": 19873,
+      "chunks": 1790,
+      "chunks_by_language": {
+        "css": 4,
+        "html": 21,
+        "json": 2,
+        "markdown": 6,
+        "python": 1725,
+        "sql": 2,
+        "text": 10,
+        "toml": 10,
+        "yaml": 10
+      },
+      "python_chunks_by_node_type": {
+        "class": 160,
+        "function": 1462,
+        "module": 103
+      },
+      "full_index_seconds": 41.6,
+      "files_per_second": 3.2,
+      "loc_per_second": 478,
+      "files_changed": [
+        "docs/conf.py",
+        "examples/celery/make_celery.py"
+      ],
+      "reindex_after_one_change_seconds": 0.4,
+      "files_reembedded_on_reindex": 2,
+      "files_unchanged_on_reindex": 133,
+      "chunks_after_reindex": 1791,
+      "reindex_speedup": 98.0,
+      "distinct_queries": 60,
+      "warmup_searches": 60,
+      "search_ms_p50": 80.7,
+      "search_ms_p95": 110.8,
+      "search_ms_p99": 123.7,
+      "search_ms_mean": 82.7,
+      "searches": 180
+    },
+    {
+      "source": "<flask clone>",
+      "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+      "machine": "Windows-10-10.0.26300-SP0",
+      "python": "3.11.9",
+      "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+      "pgvector": "0.8.7",
+      "embedding_provider": "local",
+      "embedding_model": "all-MiniLM-L6-v2",
+      "files_discovered": 235,
+      "files_indexed": 135,
+      "files_skipped": 3,
+      "loc_indexed": 19873,
+      "chunks": 1790,
+      "chunks_by_language": {
+        "css": 4,
+        "html": 21,
+        "json": 2,
+        "markdown": 6,
+        "python": 1725,
+        "sql": 2,
+        "text": 10,
+        "toml": 10,
+        "yaml": 10
+      },
+      "python_chunks_by_node_type": {
+        "class": 160,
+        "function": 1462,
+        "module": 103
+      },
+      "full_index_seconds": 47.1,
+      "files_per_second": 2.9,
+      "loc_per_second": 422,
+      "files_changed": [
+        "docs/conf.py",
+        "examples/celery/make_celery.py"
+      ],
+      "reindex_after_one_change_seconds": 0.5,
+      "files_reembedded_on_reindex": 2,
+      "files_unchanged_on_reindex": 133,
+      "chunks_after_reindex": 1791,
+      "reindex_speedup": 98.7,
+      "distinct_queries": 60,
+      "warmup_searches": 60,
+      "search_ms_p50": 87.3,
+      "search_ms_p95": 125.0,
+      "search_ms_p99": 134.8,
+      "search_ms_mean": 90.5,
+      "searches": 180
+    }
+  ]
+}
