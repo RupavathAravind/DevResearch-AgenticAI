@@ -125,8 +125,13 @@ class DockerSandbox:
         self, name: str, work: Path, deps: Path, argv: list[str], network: str
     ) -> list[str]:
         s = self.settings
-        uid = os.getuid() if hasattr(os, "getuid") else 1000
-        user = f"{uid}:{os.getgid()}" if uid != 0 else "65534:65534"
+        if hasattr(os, "getuid"):
+            uid = os.getuid()
+            user = f"{uid}:{os.getgid()}" if uid != 0 else "65534:65534"
+        else:
+            # Windows has no POSIX ids. Docker Desktop's bind mounts are
+            # accessible to any container user, so run as an unprivileged one.
+            user = "1000:1000"
 
         # No host environment variables are forwarded, so API keys stay outside.
         return [
