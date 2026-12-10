@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from app.execution.sandbox import DockerSandbox, count_tests, evaluate
-from app.llm.client import HTTPClient, LLMError, extract_json
+from app.llm.client import MAX_RETRY_WAIT, HTTPClient, LLMError, extract_json, retry_wait
 from app.tools.filesystem import Workspace, WorkspaceError
 from app.tools.git import GitError, GitService, auth_env, parse_github_url, run_git
 from app.tools.web_research import Source, classify_url, rank_sources
@@ -228,6 +228,43 @@ def test_llm_client_does_not_retry_bad_requests(monkeypatch):
 
     server.shutdown()
     assert len(seen) == 1
+
+
+def test_retry_wait_uses_retry_after_with_a_cap():
+    assert retry_wait({"Retry-After": "7"}, 1.0) == 7.0
+    assert retry_wait({"Retry-After": "600"}, 1.0) == MAX_RETRY_WAIT
+    assert retry_wait({"Retry-After": "soon"}, 2.0) == 2.0
+    assert retry_wait({}, 4.0) == 4.0
+
+
+def test_llm_client_waits_as_retry_after_asks(monkeypatch):
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    waits = []
+    monkeypatch.setattr("app.llm.client.time.sleep", waits.append)
+    replies = iter([(429, {"Retry-After": "3"}), (200, {})])
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            status, headers = next(replies)
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            payload = {"choices": [{"message": {"content": "ok"}}], "usage": {}}
+            self.wfile.write(json.dumps(payload if status == 200 else {}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/v1"
+    result = HTTPClient("openai", "m", "k", base_url=url).complete("s", "p")
+    server.shutdown()
+
+    assert result.text == "ok"
+    assert waits == [3.0]
 
 
 def test_base_clone_can_be_updated(sample_repo, tmp_path):
