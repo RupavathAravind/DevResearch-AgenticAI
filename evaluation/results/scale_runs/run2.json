@@ -1,0 +1,50 @@
+{
+  "source": "<flask clone>",
+  "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+  "machine": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9",
+  "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "pgvector": "0.8.7",
+  "embedding_provider": "local",
+  "embedding_model": "all-MiniLM-L6-v2",
+  "files_discovered": 235,
+  "files_indexed": 135,
+  "files_skipped": 3,
+  "loc_indexed": 19873,
+  "chunks": 1790,
+  "chunks_by_language": {
+    "css": 4,
+    "html": 21,
+    "json": 2,
+    "markdown": 6,
+    "python": 1725,
+    "sql": 2,
+    "text": 10,
+    "toml": 10,
+    "yaml": 10
+  },
+  "python_chunks_by_node_type": {
+    "class": 160,
+    "function": 1462,
+    "module": 103
+  },
+  "full_index_seconds": 41.6,
+  "files_per_second": 3.2,
+  "loc_per_second": 478,
+  "files_changed": [
+    "docs/conf.py",
+    "examples/celery/make_celery.py"
+  ],
+  "reindex_after_one_change_seconds": 0.4,
+  "files_reembedded_on_reindex": 2,
+  "files_unchanged_on_reindex": 133,
+  "chunks_after_reindex": 1791,
+  "reindex_speedup": 98.0,
+  "distinct_queries": 60,
+  "warmup_searches": 60,
+  "search_ms_p50": 80.7,
+  "search_ms_p95": 110.8,
+  "search_ms_p99": 123.7,
+  "search_ms_mean": 82.7,
+  "searches": 180
+}

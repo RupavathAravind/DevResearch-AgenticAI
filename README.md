@@ -102,7 +102,75 @@ cd backend
 python -m scripts.benchmark_scale --repo /path/to/a/large/repo
 ```
 
-No measurements are published here yet.
+### Measured: pallets/flask
+
+Repository [pallets/flask](https://github.com/pallets/flask) at commit
+`49943b5` (shallow clone, 2026-12-10). Median of 3 runs for each metric; raw runs
+are in [evaluation/results/](evaluation/results/scale_benchmark.json).
+
+```bash
+python -m scripts.benchmark_scale --repo <flask clone> \
+  --queries ../evaluation/benchmarks/flask_queries.txt \
+  --warmup 1 --rounds 3 --change-files 2
+```
+
+| Indexing | Value |
+|---|---|
+| Files indexed (of 235 discovered) | 135 |
+| Lines of code indexed | 19,873 |
+| Chunks (Python chunks from Tree-sitter) | 1,790 (1,725: 1,462 functions, 160 classes, 103 module-level) |
+| Full index time | 43.4 s (runs: 41.6 to 47.1 s) |
+| Throughput | 3.1 files/s, 458 LOC/s |
+| Re-index after editing 2 Python files | 0.4 s, 2 files re-embedded, 133 skipped as unchanged (about 99x faster) |
+
+| Hybrid search, 60 queries × 3 rounds after 1 warm-up round | p50 | p95 | p99 | Mean |
+|---|---|---|---|---|
+| Latency (ms) | 80.7 | 110.8 | 123.7 | 82.7 |
+
+- Latency is end to end: embedding the query, the pgvector HNSW query, the
+  trigram (`ILIKE`) query and re-ranking.
+- The queries have no relevance labels, so recall and MRR are not measured.
+- **Environment:** AMD Ryzen 5 5600H (6 cores, 12 threads), 7.3 GB RAM,
+  Windows 11 Home (build 26300), on AC power. Python 3.11.9, PostgreSQL 16.16
+  with pgvector 0.8.7 in Docker. Local `all-MiniLM-L6-v2` embeddings on CPU,
+  no GPU.
+
+## Evaluation results
+
+The 3 sample tasks in `evaluation/datasets/sample`, in `full` mode. Hidden
+tests judge each task in the network-isolated sandbox. Raw records are in
+[evaluation/results/agent_eval.json](evaluation/results/agent_eval.json).
+
+```bash
+RESEARCH_ENABLED=false python -m evaluation.runner --modes full
+```
+
+| Tasks | Solved | First attempt | Solved after a retry | Regressions | Median / mean time | Mean tokens |
+|---|---|---|---|---|---|---|
+| 3 | 3 | 3 | 0 | 0 | 60.1 / 59.4 s | 9,779 |
+
+- **Settings:** model `openai/gpt-oss-120b` on Groq's free tier, run on
+  2026-12-10. Up to 3 attempts per task, web research off, same machine as
+  above. No API errors were recorded.
+- **Sample size:** 3 small tasks check that the harness works, but they are
+  too few to show a real success rate.
+- **Cost:** not measured, because Groq's free tier is not billed.
+- **Citation checking** for codebase Q&A is not part of `evaluation/`, so it
+  was not measured.
+
+### Running on Groq
+
+Groq's API is OpenAI-compatible
+(`LLM_BASE_URL=https://api.groq.com/openai/v1`), with two caveats:
+
+- Groq sits behind Cloudflare, which rejects Python's default `User-Agent`
+  with `403 error code: 1010`. The client now sends its own `User-Agent`.
+- The free tier allows 8,000 tokens per minute for `gpt-oss-120b`, and one
+  task used 8.6K to 11.4K tokens. The client therefore waits as long as a
+  `429` response's `Retry-After` header asks (up to 60 s, 6 attempts). Task
+  times above include those waits, so they measure free-tier throughput, not
+  model speed. Larger repositories, full reports and multi-mode evaluations
+  need a higher limit.
 
 ## Testing
 
@@ -126,7 +194,9 @@ CI runs both, lints, builds the sandbox and validates the benchmark dataset.
   personal access token instead of GitHub OAuth.
 - Agents are fixed pipeline steps; they do not choose their own tools.
 - All affected and unaffected tests run each time (no test selection).
-- No benchmark results are published yet. See [docs/evaluation.md](docs/evaluation.md).
+- Agent results cover only the 3 sample tasks, run on a rate-limited free tier
+  (see [Evaluation results](#evaluation-results)). A larger dataset is future
+  work; see [docs/evaluation.md](docs/evaluation.md).
 
 ## Future work
 
