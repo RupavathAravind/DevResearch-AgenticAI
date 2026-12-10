@@ -1,0 +1,148 @@
+{
+  "benchmark": "agent evaluation, full mode, evaluation/datasets/sample",
+  "command": "RESEARCH_ENABLED=false python -m evaluation.runner --modes full",
+  "run_at": "20261210-230625",
+  "settings": {
+    "llm_provider": "openai (OpenAI-compatible API)",
+    "llm_base_url": "https://api.groq.com/openai/v1",
+    "llm_model": "openai/gpt-oss-120b",
+    "llm_tier": "Groq free tier, 8,000 tokens/minute (from x-ratelimit-limit-tokens header)",
+    "max_iterations": 3,
+    "research_enabled": false,
+    "sandbox": {
+      "SANDBOX_IMAGE": "devresearch-sandbox",
+      "SANDBOX_TIMEOUT": "120",
+      "SANDBOX_MEMORY": "1g",
+      "SANDBOX_CPUS": "1",
+      "SANDBOX_INSTALL_DEPS": "false"
+    },
+    "sandbox_network_during_tests": "none",
+    "embedding_model": "all-MiniLM-L6-v2"
+  },
+  "environment": {
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "cpu_cores_threads": "6/12",
+    "ram_gb": 7.3,
+    "os": "Microsoft Windows 11 Home Single Language build 26300",
+    "python": "3.11.9",
+    "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+    "pgvector": "0.8.7"
+  },
+  "notes": [
+    "Only 3 tasks: the harness's sample dataset. Too few for statistical claims.",
+    "Wall time includes waits for Groq rate limits (429 + Retry-After); retries are not logged.",
+    "cost is null: Groq free tier is not billed and LLM_*_COST_PER_MTOK is unset.",
+    "Citation verification is not part of evaluation/; not measured here."
+  ],
+  "derived": {
+    "tasks": 3,
+    "solved": 3,
+    "solved_first_attempt": 3,
+    "solved_after_retry": 0,
+    "seconds_median": 60.1,
+    "seconds_mean": 59.4,
+    "tokens_mean": 9779,
+    "tokens_total": 29336,
+    "api_errors": 0
+  },
+  "records": {
+    "full": [
+      {
+        "id": "bulk-discount",
+        "difficulty": "level1",
+        "status": "awaiting_approval",
+        "solved": true,
+        "regression": false,
+        "tests_passed": true,
+        "failure": null,
+        "iterations": 1,
+        "seconds": 34.125,
+        "tokens": 8594,
+        "cost": null,
+        "errors": []
+      },
+      {
+        "id": "reject-bad-quantity",
+        "difficulty": "level2",
+        "status": "awaiting_approval",
+        "solved": true,
+        "regression": false,
+        "tests_passed": true,
+        "failure": null,
+        "iterations": 1,
+        "seconds": 60.06300000000192,
+        "tokens": 9348,
+        "cost": null,
+        "errors": []
+      },
+      {
+        "id": "receipt-money",
+        "difficulty": "level3",
+        "status": "awaiting_approval",
+        "solved": true,
+        "regression": false,
+        "tests_passed": true,
+        "failure": null,
+        "iterations": 1,
+        "seconds": 84.03099999999904,
+        "tokens": 11394,
+        "cost": null,
+        "errors": []
+      }
+    ]
+  },
+  "summary": {
+    "full": {
+      "tasks": 3,
+      "success_rate": 1.0,
+      "test_pass_rate": 1.0,
+      "first_attempt_success": 1.0,
+      "average_iterations": 1,
+      "average_seconds": 59.4,
+      "regression_rate": 0.0,
+      "tokens": 29336,
+      "cost_per_success": null,
+      "failure_categories": {}
+    }
+  },
+  "by_difficulty": {
+    "full": {
+      "level1": {
+        "tasks": 1,
+        "success_rate": 1.0,
+        "test_pass_rate": 1.0,
+        "first_attempt_success": 1.0,
+        "average_iterations": 1,
+        "average_seconds": 34.1,
+        "regression_rate": 0.0,
+        "tokens": 8594,
+        "cost_per_success": null,
+        "failure_categories": {}
+      },
+      "level2": {
+        "tasks": 1,
+        "success_rate": 1.0,
+        "test_pass_rate": 1.0,
+        "first_attempt_success": 1.0,
+        "average_iterations": 1,
+        "average_seconds": 60.1,
+        "regression_rate": 0.0,
+        "tokens": 9348,
+        "cost_per_success": null,
+        "failure_categories": {}
+      },
+      "level3": {
+        "tasks": 1,
+        "success_rate": 1.0,
+        "test_pass_rate": 1.0,
+        "first_attempt_success": 1.0,
+        "average_iterations": 1,
+        "average_seconds": 84.0,
+        "regression_rate": 0.0,
+        "tokens": 11394,
+        "cost_per_success": null,
+        "failure_categories": {}
+      }
+    }
+  }
+}
