@@ -18,6 +18,23 @@ class LLMError(Exception):
     pass
 
 
+# Longest wait honoured from a 429/5xx response's Retry-After header.
+MAX_RETRY_WAIT = 60.0
+
+
+def retry_wait(headers: Any, default: float) -> float:
+    """Seconds to wait before retrying: Retry-After if usable, else the default."""
+
+    value = headers.get("Retry-After") if headers is not None else None
+
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return default
+
+    return min(max(seconds, 0.0), MAX_RETRY_WAIT)
+
+
 @dataclass
 class Completion:
     text: str
@@ -69,7 +86,7 @@ class HTTPClient:
         base_url: str | None = None,
         max_tokens: int = 8000,
         timeout: int = 300,
-        retries: int = 3,
+        retries: int = 6,
     ):
         if provider not in self.DEFAULT_BASE_URLS:
             raise LLMError("LLM_PROVIDER must be 'anthropic' or 'openai'.")
@@ -172,6 +189,8 @@ class HTTPClient:
         )
 
         for attempt in range(self.retries):
+            wait = float(2**attempt)
+
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
                     return json.load(response)
@@ -181,11 +200,14 @@ class HTTPClient:
 
                 if exc.code != 429 and exc.code < 500:
                     raise error from exc
+
+                # Rate-limited free tiers (e.g. Groq) say how long to wait.
+                wait = retry_wait(exc.headers, wait)
             except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
                 error = LLMError(f"LLM API request failed: {exc}")
 
             if attempt + 1 < self.retries:
-                time.sleep(2**attempt)
+                time.sleep(wait)
 
         raise error
 
