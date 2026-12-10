@@ -1,0 +1,62 @@
+# Code-search queries for the pallets/flask scale benchmark.
+# One per line. Used only to time search; there are no relevance labels.
+how are URL routes registered with a view function
+where is the request context pushed and popped
+how does the application context work
+how are blueprints registered on the app
+how is the session cookie signed
+where is the secret key used
+how is configuration loaded from environment variables
+load config from a python file
+how does from_object read settings
+how are JSON responses created
+custom JSON provider for serializing objects
+how are templates rendered with Jinja
+where is the Jinja environment created
+how are template context processors added
+how does url_for build URLs
+generate an external URL with scheme
+how are static files served
+send a file from a directory safely
+how are errors handled with errorhandler
+register a handler for 404 not found
+how are HTTP exceptions converted to responses
+before_request and after_request hooks
+teardown functions run at the end of the request
+how does the test client send requests
+create a test request context
+CLI command to run the development server
+how are custom CLI commands registered
+how is the app found from FLASK_APP
+load environment variables from a dotenv file
+how are signals sent when a request starts
+flashing messages to the next request
+get flashed messages in a template
+how does make_response build a response object
+redirect to another endpoint
+abort the request with an error code
+how are method-based views dispatched
+class based view as_view
+where is the response class defined
+streaming a response with a generator
+stream_with_context keeps the request context
+how does the g object store data per request
+current_app proxy lookup
+how is the debug mode enabled
+propagate exceptions in testing mode
+how are trailing slashes handled in routes
+add a URL rule with methods
+subdomain matching for routes
+max content length for request body
+how is the session interface opened and saved
+permanent session lifetime setting
+safe join a filename to a directory
+how does the app handle OPTIONS requests automatically
+logging setup for the application
+where is the default logger handler created
+async view functions support
+run a function after this request only
+how is JSON sorting of keys configured
+template filter registration
+app factory pattern create_app example
+how is a database connection closed at teardown in the tutorial
